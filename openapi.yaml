@@ -1,0 +1,947 @@
+openapi: 3.1.0
+info:
+  title: PT Service API
+  version: 0.1.0
+  description: |
+    API contract for the Personal Training web application backend. This file is the
+    source of truth: every endpoint story updates it as part of its definition of done.
+
+    **Conventions (PT-E01-S08, S09)**
+    - JSON is camelCase. Ids are UUID strings. Timestamps are ISO-8601 UTC.
+    - Money is an integer in minor units plus an ISO currency code (GBP only for now).
+    - Enums are UPPER_CASE. Weights and heights are canonical metric units (kg, cm).
+    - Lists use the pagination envelope. Every failure uses `application/problem+json`
+      (RFC 9457) with the extra members `code`, `traceId` and `errors`.
+    - The tenant (trainer) is resolved from the host (`{slug}.domain`), falling back to the
+      configured default tenant. See docs/adr/0003-multi-tenancy.md.
+servers:
+  - url: http://localhost:8888
+    description: Dev (local sandbox)
+  - url: http://localhost:8889
+    description: Stable (local, CI-promoted builds)
+tags:
+  - name: Operations
+    description: Health and readiness
+  - name: Tenant
+    description: Which trainer's site a request is for
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      tags: [Operations]
+      operationId: getHealth
+      summary: Liveness check
+      description: Returns 200 when the process is running. No dependencies are checked.
+      security: []
+      responses:
+        "200":
+          description: The service is alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: UP
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /ready:
+    get:
+      tags: [Operations]
+      operationId: getReady
+      summary: Readiness check
+      description: Checks Postgres, Couchbase and storage. Returns 503-style detail in the body when a dependency is down.
+      security: []
+      responses:
+        "200":
+          description: All dependencies are reachable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadyStatus"
+              example:
+                status: UP
+                checks:
+                  postgres: UP
+                  couchbase: UP
+                  storage: UP
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /tenant:
+    get:
+      tags: [Tenant]
+      operationId: getCurrentTenant
+      summary: Information about the tenant resolved for this request
+      description: Thin end-to-end slice used to prove tenant resolution (PT-E01-S45, S49).
+      security: []
+      responses:
+        "200":
+          description: The tenant for this host.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+              example:
+                id: 3f2b8c1e-5a7d-4e19-9c43-0d6a1b2f7e88
+                slug: zac
+                displayName: Zac Fuller Fitness
+                timeZone: Europe/London
+                currency: GBP
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT carrying the account id, tenant id and membership role. A token for another tenant is rejected with 403.
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Zero-based page number.
+      schema: { type: integer, minimum: 0, default: 0 }
+    PageSize:
+      name: pageSize
+      in: query
+      description: Items per page.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [UP] }
+      example:
+        status: UP
+    ReadyStatus:
+      type: object
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [UP, DOWN] }
+        checks:
+          type: object
+          additionalProperties: { type: string, enum: [UP, DOWN] }
+      example:
+        status: UP
+        checks:
+          postgres: UP
+          couchbase: UP
+    Tenant:
+      type: object
+      required: [id, slug, displayName, timeZone, currency]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, example: zac }
+        displayName: { type: string }
+        timeZone: { type: string, description: "IANA time zone.", example: Europe/London }
+        currency: { type: string, description: "ISO 4217 code.", example: GBP }
+      example:
+        id: 3f2b8c1e-5a7d-4e19-9c43-0d6a1b2f7e88
+        slug: zac
+        displayName: Zac Fuller Fitness
+        timeZone: Europe/London
+        currency: GBP
+    Money:
+      type: object
+      description: An amount in minor units (pence for GBP). Never a floating point number.
+      required: [amountMinor, currency]
+      properties:
+        amountMinor: { type: integer, format: int64, example: 4500 }
+        currency: { type: string, example: GBP }
+      example:
+        amountMinor: 4500
+        currency: GBP
+    Page:
+      type: object
+      description: Pagination envelope. Endpoints that return lists wrap their items like this, with `items` typed per endpoint.
+      required: [items, page, pageSize, totalItems]
+      properties:
+        items: { type: array, items: {} }
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalItems: { type: integer, format: int64 }
+      example:
+        items: []
+        page: 0
+        pageSize: 20
+        totalItems: 0
+    ProblemDetails:
+      type: object
+      description: RFC 9457 problem details, returned as application/problem+json for every failure.
+      required: [type, title, status, code, traceId]
+      properties:
+        type: { type: string, format: uri-reference, description: "URI identifying the problem type.", example: "about:blank" }
+        title: { type: string, example: Not Found }
+        status: { type: integer, example: 404 }
+        detail: { type: string, description: "Human-readable explanation for this occurrence." }
+        instance: { type: string, description: "The request path." }
+        code: { type: string, description: "Stable machine-readable code.", example: TENANT_NOT_FOUND }
+        traceId: { type: string, description: "Matches the id in the server logs." }
+        errors:
+          type: array
+          description: Field-level validation failures (400 only).
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string, example: email }
+              message: { type: string, example: must be a valid email address }
+      example:
+        type: about:blank
+        title: Not Found
+        status: 404
+        detail: No trainer matches this host.
+        instance: /tenant
+        code: TENANT_NOT_FOUND
+        traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    # ---------------------------------------------------------------------------------
+    # Shared building blocks (PT-E01-S09). Reused by the models below.
+    # ---------------------------------------------------------------------------------
+    Id:
+      type: string
+      format: uuid
+      description: UUID v4 identifier.
+      example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+    Timestamp:
+      type: string
+      format: date-time
+      description: ISO-8601 instant in UTC.
+      example: "2026-11-20T09:00:00Z"
+    Role:
+      type: string
+      enum: [CLIENT, TRAINER]
+      description: Role on a tenant membership. A platform-level ADMIN role is a future item.
+    Gender:
+      type: string
+      enum: [MALE, FEMALE, NON_BINARY, OTHER, PREFER_NOT_TO_SAY]
+    WeightUnit:
+      type: string
+      enum: [KG, LB, STONE]
+      description: Display preference only. Stored data is always kilograms.
+    HeightUnit:
+      type: string
+      enum: [CM, M, FEET_INCHES]
+      description: Display preference only. Stored data is always metres.
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 25
+      example: Sam Taylor
+    Password:
+      type: string
+      format: password
+      writeOnly: true
+      minLength: 8
+      maxLength: 125
+      pattern: '^(?=.*[A-Z])(?=.*[0-9])\S{8,125}$'
+      description: 8 to 125 characters, at least one capital letter and one number, no spaces. Letters, numbers and special characters only. Never returned and never logged.
+      example: Sup3rSecret!
+    YoutubeUrl:
+      type: string
+      format: uri
+      pattern: '^https://(www\.)?(youtube\.com/watch\?v=|youtu\.be/)[A-Za-z0-9_-]{11}.*$'
+      description: A YouTube link. No other video hosts are accepted.
+      example: https://www.youtube.com/watch?v=dQw4w9WgXcQ
+    ImageReference:
+      type: object
+      description: |
+        A stored image. Uploads are multipart, validated on the server (JPEG, PNG or WebP, at
+        most 10 MB) and only a reference is kept. `url` is a short-lived presigned GET URL.
+      required: [key, url]
+      properties:
+        key: { type: string, description: "Object storage key.", example: "3f2b8c1e/photos/9a1c.jpg" }
+        url: { type: string, format: uri }
+      example:
+        key: 3f2b8c1e/photos/9a1c.jpg
+        url: https://storage.example.com/3f2b8c1e/photos/9a1c.jpg?signature=abc
+    # ---------------------------------------------------------------------------------
+    # Identity: registration, login, profile, settings
+    # ---------------------------------------------------------------------------------
+    RegisterRequest:
+      type: object
+      description: |
+        Creates a global account plus a membership on the tenant resolved from the request. If
+        the email already has an account, registering on another trainer's site adds a
+        membership. Required: name, contact info, weight, height, gender, consent.
+      required: [email, password, name, phone, weightKg, heightM, gender, consents]
+      properties:
+        email: { type: string, format: email, description: "Also the username.", example: sam@example.com }
+        password: { $ref: "#/components/schemas/Password" }
+        name: { $ref: "#/components/schemas/Name" }
+        phone: { type: string, example: "+447700900123" }
+        weightKg: { type: number, minimum: 20, maximum: 500, example: 82.5 }
+        heightM: { type: number, minimum: 0.5, maximum: 2.8, example: 1.78 }
+        gender: { $ref: "#/components/schemas/Gender" }
+        birthday: { type: string, format: date, description: "Optional. Age is calculated, never stored.", example: "1990-04-12" }
+        location: { type: string, description: "Optional.", example: Leeds }
+        gymAddress: { type: string, description: "Optional.", example: "12 High Street, Leeds" }
+        consents:
+          type: array
+          minItems: 1
+          description: What the user agreed to. Terms and privacy notice are required. Health data requires explicit consent.
+          items: { $ref: "#/components/schemas/CreateConsentRequest" }
+      example:
+        email: sam@example.com
+        password: Sup3rSecret!
+        name: Sam Taylor
+        phone: "+447700900123"
+        weightKg: 82.5
+        heightM: 1.78
+        gender: PREFER_NOT_TO_SAY
+        consents:
+          - purpose: TERMS
+            granted: true
+            noticeVersion: "2026-11-01"
+          - purpose: HEALTH_DATA
+            granted: true
+            noticeVersion: "2026-11-01"
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, writeOnly: true }
+        twoFactorCode: { type: string, pattern: '^[0-9]{6}$', description: "Emailed code, only when 2FA is enabled." }
+      example:
+        email: sam@example.com
+        password: Sup3rSecret!
+    LoginResponse:
+      type: object
+      required: [token, expiresAt, role, tenantId]
+      properties:
+        token: { type: string, description: "Signed JWT with role and tenant claims." }
+        expiresAt: { $ref: "#/components/schemas/Timestamp" }
+        role: { $ref: "#/components/schemas/Role" }
+        tenantId: { $ref: "#/components/schemas/Id" }
+      example:
+        token: eyJhbGciOiJIUzI1NiJ9.example.signature
+        expiresAt: "2026-11-20T11:00:00Z"
+        role: CLIENT
+        tenantId: 3f2b8c1e-5a7d-4e19-9c43-0d6a1b2f7e88
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, format: password, writeOnly: true }
+        newPassword: { $ref: "#/components/schemas/Password" }
+      example:
+        currentPassword: Sup3rSecret!
+        newPassword: Ev3nBetter!Pass
+    Profile:
+      type: object
+      description: The tenant membership profile (My Info). Personal fields are encrypted at rest and returned only to the owner and their trainer.
+      required: [id, email, name, phone, weightKg, heightM, gender, role]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        email: { type: string, format: email }
+        name: { $ref: "#/components/schemas/Name" }
+        phone: { type: string }
+        weightKg: { type: number }
+        heightM: { type: number }
+        gender: { $ref: "#/components/schemas/Gender" }
+        birthday: { type: string, format: date }
+        age: { type: integer, readOnly: true, description: "Calculated from birthday." }
+        location: { type: string }
+        gymAddress: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        photo: { $ref: "#/components/schemas/ImageReference" }
+      example:
+        id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        email: sam@example.com
+        name: Sam Taylor
+        phone: "+447700900123"
+        weightKg: 82.5
+        heightM: 1.78
+        gender: PREFER_NOT_TO_SAY
+        age: 36
+        role: CLIENT
+    UpdateProfileRequest:
+      type: object
+      description: Partial update. Send only the fields that change. Email stays unique (409 on clash).
+      properties:
+        email: { type: string, format: email }
+        name: { $ref: "#/components/schemas/Name" }
+        phone: { type: string }
+        weightKg: { type: number, minimum: 20, maximum: 500 }
+        heightM: { type: number, minimum: 0.5, maximum: 2.8 }
+        gender: { $ref: "#/components/schemas/Gender" }
+        birthday: { type: string, format: date }
+        location: { type: string }
+        gymAddress: { type: string }
+      example:
+        weightKg: 80.0
+        location: York
+    Settings:
+      type: object
+      description: Unit preferences. They change how values are displayed, never how they are stored.
+      required: [weightUnit, heightUnit]
+      properties:
+        weightUnit: { $ref: "#/components/schemas/WeightUnit" }
+        heightUnit: { $ref: "#/components/schemas/HeightUnit" }
+      example:
+        weightUnit: KG
+        heightUnit: M
+    ConsentPurpose:
+      type: string
+      enum: [TERMS, PRIVACY_NOTICE, HEALTH_DATA, MARKETING]
+    CreateConsentRequest:
+      type: object
+      required: [purpose, granted, noticeVersion]
+      properties:
+        purpose: { $ref: "#/components/schemas/ConsentPurpose" }
+        granted: { type: boolean, description: "false records withdrawal of consent." }
+        noticeVersion: { type: string, description: "Version of the notice the user saw.", example: "2026-11-01" }
+      example:
+        purpose: HEALTH_DATA
+        granted: true
+        noticeVersion: "2026-11-01"
+    ConsentRecord:
+      type: object
+      description: Append-only. A change of mind is a new record, never an edit.
+      required: [id, purpose, granted, noticeVersion, recordedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        purpose: { $ref: "#/components/schemas/ConsentPurpose" }
+        granted: { type: boolean }
+        noticeVersion: { type: string }
+        recordedAt: { $ref: "#/components/schemas/Timestamp" }
+      example:
+        id: 0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d
+        purpose: HEALTH_DATA
+        granted: true
+        noticeVersion: "2026-11-01"
+        recordedAt: "2026-11-17T10:00:00Z"
+    # ---------------------------------------------------------------------------------
+    # Billing: plans, subscriptions, checkout, credits
+    # ---------------------------------------------------------------------------------
+    CreatePlanRequest:
+      type: object
+      description: Trainer only. Creates a subscription plan and its Stripe product and price.
+      required: [name, description, monthlyPrice, sessionsPerMonth]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60, example: Silver }
+        description: { type: string, maxLength: 1000 }
+        monthlyPrice: { $ref: "#/components/schemas/Money" }
+        sessionsPerMonth: { type: integer, minimum: 0, maximum: 100, example: 4 }
+        otherServices: { type: string, maxLength: 1000, description: "Other services included, free text." }
+      example:
+        name: Silver
+        description: Four one-to-one sessions a month.
+        monthlyPrice: { amountMinor: 16000, currency: GBP }
+        sessionsPerMonth: 4
+        otherServices: Monthly progress review
+    UpdatePlanRequest:
+      type: object
+      description: Partial update. A price change creates a new Stripe price. Existing subscribers keep theirs.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        description: { type: string, maxLength: 1000 }
+        monthlyPrice: { $ref: "#/components/schemas/Money" }
+        sessionsPerMonth: { type: integer, minimum: 0, maximum: 100 }
+        otherServices: { type: string, maxLength: 1000 }
+      example:
+        monthlyPrice: { amountMinor: 17000, currency: GBP }
+    PlanStatus:
+      type: string
+      enum: [ACTIVE, ARCHIVED]
+    Plan:
+      type: object
+      required: [id, name, description, monthlyPrice, sessionsPerMonth, status]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        description: { type: string }
+        monthlyPrice: { $ref: "#/components/schemas/Money" }
+        sessionsPerMonth: { type: integer }
+        otherServices: { type: string }
+        status: { $ref: "#/components/schemas/PlanStatus" }
+      example:
+        id: 5d0b9c7e-2a14-4c55-9d1e-6a3f8b7c1e20
+        name: Silver
+        description: Four one-to-one sessions a month.
+        monthlyPrice: { amountMinor: 16000, currency: GBP }
+        sessionsPerMonth: 4
+        status: ACTIVE
+    PricingSettings:
+      type: object
+      description: The trainer's pay-per-session price.
+      required: [payPerSessionPrice]
+      properties:
+        payPerSessionPrice: { $ref: "#/components/schemas/Money" }
+      example:
+        payPerSessionPrice: { amountMinor: 5000, currency: GBP }
+    CreateCheckoutRequest:
+      type: object
+      description: Starts Stripe checkout for a plan. A subscription is stored only after Stripe confirms.
+      required: [planId]
+      properties:
+        planId: { $ref: "#/components/schemas/Id" }
+        useCredit: { type: boolean, default: false, description: "Credit is applied only when the client chooses it." }
+      example:
+        planId: 5d0b9c7e-2a14-4c55-9d1e-6a3f8b7c1e20
+        useCredit: false
+    CheckoutSession:
+      type: object
+      required: [checkoutUrl]
+      properties:
+        checkoutUrl: { type: string, format: uri, description: "Stripe-hosted page. Card details never touch our systems." }
+      example:
+        checkoutUrl: https://checkout.stripe.com/c/pay/cs_test_example
+    SubscriptionStatus:
+      type: string
+      enum: [ACTIVE, PAST_DUE, CANCELLING, CANCELLED]
+      description: CANCELLING means paid until the period end, then ends. Counted as active until then.
+    Subscription:
+      type: object
+      description: Stripe references and status only. No card or bank data.
+      required: [id, planId, status, currentPeriodEnd, sessionsRemaining]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        planId: { $ref: "#/components/schemas/Id" }
+        clientId: { $ref: "#/components/schemas/Id" }
+        status: { $ref: "#/components/schemas/SubscriptionStatus" }
+        currentPeriodEnd: { $ref: "#/components/schemas/Timestamp" }
+        sessionsRemaining: { type: integer, description: "Left in the current month's allowance." }
+        cardBrand: { type: string, example: visa }
+        cardLast4: { type: string, pattern: '^[0-9]{4}$', example: "4242" }
+      example:
+        id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+        planId: 5d0b9c7e-2a14-4c55-9d1e-6a3f8b7c1e20
+        status: ACTIVE
+        currentPeriodEnd: "2026-12-01T00:00:00Z"
+        sessionsRemaining: 3
+        cardBrand: visa
+        cardLast4: "4242"
+    ChangePlanRequest:
+      type: object
+      description: Switch plan, or move to pay per session by sending planId as null.
+      required: [planId]
+      properties:
+        planId: { oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }] }
+        confirmedEffectiveDate: { type: string, format: date, description: "The date shown to the client before they confirmed." }
+      example:
+        planId: 5d0b9c7e-2a14-4c55-9d1e-6a3f8b7c1e20
+        confirmedEffectiveDate: "2026-12-01"
+    CreditEntryType:
+      type: string
+      enum: [EARNED, SPENT, EXPIRED, REVERSED]
+    CreditLedgerEntry:
+      type: object
+      description: Append-only. The balance is the sum of entries, never a mutable field.
+      required: [id, type, amount, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        type: { $ref: "#/components/schemas/CreditEntryType" }
+        amount: { $ref: "#/components/schemas/Money" }
+        sessionId: { $ref: "#/components/schemas/Id" }
+        expiresAt: { $ref: "#/components/schemas/Timestamp" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+      example:
+        id: 9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a
+        type: EARNED
+        amount: { amountMinor: 4000, currency: GBP }
+        sessionId: 2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091
+        expiresAt: "2027-11-17T10:00:00Z"
+        createdAt: "2026-11-17T10:00:00Z"
+    CreditBalance:
+      type: object
+      required: [balance, entries]
+      properties:
+        balance: { $ref: "#/components/schemas/Money" }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/CreditLedgerEntry" }
+      example:
+        balance: { amountMinor: 4000, currency: GBP }
+        entries: []
+    # ---------------------------------------------------------------------------------
+    # Scheduling: availability, sessions
+    # ---------------------------------------------------------------------------------
+    AvailabilityKind:
+      type: string
+      enum: [WEEK_ONLY, RECURRING, DATE_RANGE]
+      description: One specific week, every week, or a chosen period.
+    CreateAvailabilityRuleRequest:
+      type: object
+      description: |
+        Trainer only. Times are wall-clock in the tenant's time zone and snap to whole-hour
+        slots. Booked sessions and Google Calendar events always override availability.
+      required: [kind, daysOfWeek, startTime, endTime]
+      properties:
+        kind: { $ref: "#/components/schemas/AvailabilityKind" }
+        daysOfWeek:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY] }
+        startTime: { type: string, pattern: '^([01][0-9]|2[0-3]):00$', example: "09:00" }
+        endTime: { type: string, pattern: '^([01][0-9]|2[0-3]):00$|^24:00$', example: "17:00" }
+        weekStarting: { type: string, format: date, description: "Required for WEEK_ONLY (the Monday of that week)." }
+        validFrom: { type: string, format: date, description: "Required for DATE_RANGE." }
+        validTo: { type: string, format: date, description: "Required for DATE_RANGE." }
+      example:
+        kind: RECURRING
+        daysOfWeek: [MONDAY, WEDNESDAY, FRIDAY]
+        startTime: "09:00"
+        endTime: "17:00"
+    UpdateAvailabilityRuleRequest:
+      type: object
+      description: Partial update of an availability rule.
+      properties:
+        daysOfWeek:
+          type: array
+          items: { type: string, enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY] }
+        startTime: { type: string, pattern: '^([01][0-9]|2[0-3]):00$' }
+        endTime: { type: string, pattern: '^([01][0-9]|2[0-3]):00$|^24:00$' }
+        validFrom: { type: string, format: date }
+        validTo: { type: string, format: date }
+      example:
+        endTime: "18:00"
+    AvailabilityRule:
+      allOf:
+        - $ref: "#/components/schemas/CreateAvailabilityRuleRequest"
+        - type: object
+          required: [id]
+          properties:
+            id: { $ref: "#/components/schemas/Id" }
+      example:
+        id: 4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f60718
+        kind: RECURRING
+        daysOfWeek: [MONDAY, WEDNESDAY, FRIDAY]
+        startTime: "09:00"
+        endTime: "17:00"
+    BookableSlot:
+      type: object
+      description: One hour a client can book, after removing booked sessions and Google events.
+      required: [startsAt, endsAt, withinAvailability]
+      properties:
+        startsAt: { $ref: "#/components/schemas/Timestamp" }
+        endsAt: { $ref: "#/components/schemas/Timestamp" }
+        withinAvailability: { type: boolean, description: "true confirms automatically. false is pending until the trainer approves." }
+      example:
+        startsAt: "2026-11-20T09:00:00Z"
+        endsAt: "2026-11-20T10:00:00Z"
+        withinAvailability: true
+    SessionStatus:
+      type: string
+      enum: [CONFIRMED, PENDING, REJECTED, CANCELLED, COMPLETED]
+    CreateSessionRequest:
+      type: object
+      description: |
+        Books a one-hour session. Clients book for themselves. Trainers set `clientId` to add a
+        session to a client's schedule (confirmed immediately). The start must be in the future.
+      required: [startsAt]
+      properties:
+        startsAt: { $ref: "#/components/schemas/Timestamp" }
+        clientId: { $ref: "#/components/schemas/Id" }
+        sessionTemplateId: { $ref: "#/components/schemas/Id" }
+        useCredit: { type: boolean, default: false, description: "Credit is applied only when chosen." }
+        payPerSession: { type: boolean, default: false, description: "Charge the pay-per-session price when the monthly allowance is used up." }
+      example:
+        startsAt: "2026-11-20T09:00:00Z"
+        useCredit: false
+    MoveSessionRequest:
+      type: object
+      description: Clients need at least 24 hours notice. Trainers can move any session at any time. The confirm-or-pending rule applies again.
+      required: [startsAt]
+      properties:
+        startsAt: { $ref: "#/components/schemas/Timestamp" }
+      example:
+        startsAt: "2026-11-21T10:00:00Z"
+    SessionDecisionRequest:
+      type: object
+      description: Trainer approves or rejects a pending booking. Rejecting frees the slot.
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [APPROVE, REJECT] }
+      example:
+        decision: APPROVE
+    Session:
+      type: object
+      description: A workout plus metadata and calendar info. Assigned sessions are copies, so later template edits do not change them.
+      required: [id, clientId, startsAt, endsAt, status]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        clientId: { $ref: "#/components/schemas/Id" }
+        startsAt: { $ref: "#/components/schemas/Timestamp" }
+        endsAt: { $ref: "#/components/schemas/Timestamp" }
+        status: { $ref: "#/components/schemas/SessionStatus" }
+        workout: { $ref: "#/components/schemas/Workout" }
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+        thumbnailUrl: { type: string, format: uri }
+        paidWith: { type: string, enum: [ALLOWANCE, PAY_PER_SESSION, CREDIT] }
+        googleEventId: { type: string, readOnly: true, description: "Set when the site created the Google event." }
+      example:
+        id: 2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091
+        clientId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        startsAt: "2026-11-20T09:00:00Z"
+        endsAt: "2026-11-20T10:00:00Z"
+        status: CONFIRMED
+        paidWith: ALLOWANCE
+    # ---------------------------------------------------------------------------------
+    # Training content (Couchbase): exercises, workouts, session templates, logs
+    # Every document also carries tenantId and schemaVersion internally (PT-E01-S28).
+    # Weights are kilograms. Only the trainer can create or change these.
+    # ---------------------------------------------------------------------------------
+    CreateExerciseRequest:
+      type: object
+      required: [name, sets, reps]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, example: Back squat }
+        description: { type: string, maxLength: 2000 }
+        sets: { type: integer, minimum: 1, maximum: 50, example: 4 }
+        reps: { type: integer, minimum: 1, maximum: 200, example: 8 }
+        weightKg: { type: number, minimum: 0, maximum: 1000, example: 60 }
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+      example:
+        name: Back squat
+        description: Bar on upper back, chest up, hips below parallel.
+        sets: 4
+        reps: 8
+        weightKg: 60
+    UpdateExerciseRequest:
+      type: object
+      description: Partial update.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: string, maxLength: 2000 }
+        sets: { type: integer, minimum: 1, maximum: 50 }
+        reps: { type: integer, minimum: 1, maximum: 200 }
+        weightKg: { type: number, minimum: 0, maximum: 1000 }
+        videoUrl: { oneOf: [{ $ref: "#/components/schemas/YoutubeUrl" }, { type: "null" }], description: "null removes the link and thumbnail." }
+      example:
+        weightKg: 65
+    Exercise:
+      type: object
+      required: [id, name, sets, reps]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        description: { type: string }
+        sets: { type: integer }
+        reps: { type: integer }
+        weightKg: { type: number }
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+        thumbnailUrl: { type: string, format: uri, readOnly: true, description: "Derived from the video link." }
+        photos:
+          type: array
+          items: { $ref: "#/components/schemas/ImageReference" }
+      example:
+        id: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+        name: Back squat
+        sets: 4
+        reps: 8
+        weightKg: 60
+    WorkoutExerciseEntry:
+      type: object
+      description: An exercise inside a workout, with the trainer's prescription for it.
+      required: [exerciseId, sets, reps]
+      properties:
+        exerciseId: { $ref: "#/components/schemas/Id" }
+        sets: { type: integer, minimum: 1, maximum: 50 }
+        reps: { type: integer, minimum: 1, maximum: 200 }
+        weightKg: { type: number, minimum: 0, maximum: 1000 }
+      example:
+        exerciseId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+        sets: 4
+        reps: 8
+        weightKg: 60
+    CreateWorkoutRequest:
+      type: object
+      description: A list of exercises with a description. Photos are uploaded separately (10 MB maximum each).
+      required: [name, exercises]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, example: Lower body strength }
+        description: { type: string, maxLength: 4000 }
+        exercises:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/WorkoutExerciseEntry" }
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+      example:
+        name: Lower body strength
+        description: Heavy squats then accessory work.
+        exercises:
+          - exerciseId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+            sets: 4
+            reps: 8
+            weightKg: 60
+    UpdateWorkoutRequest:
+      type: object
+      description: Partial update. Sending exercises replaces the list.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: string, maxLength: 4000 }
+        exercises:
+          type: array
+          items: { $ref: "#/components/schemas/WorkoutExerciseEntry" }
+        videoUrl: { oneOf: [{ $ref: "#/components/schemas/YoutubeUrl" }, { type: "null" }] }
+      example:
+        description: Heavy squats then accessory work, 90 seconds rest.
+    Workout:
+      type: object
+      required: [id, name, exercises]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        description: { type: string }
+        exercises:
+          type: array
+          items: { $ref: "#/components/schemas/WorkoutExerciseEntry" }
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+        thumbnailUrl: { type: string, format: uri, readOnly: true }
+        photos:
+          type: array
+          items: { $ref: "#/components/schemas/ImageReference" }
+      example:
+        id: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+        name: Lower body strength
+        exercises:
+          - exerciseId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+            sets: 4
+            reps: 8
+            weightKg: 60
+    CreateSessionTemplateRequest:
+      type: object
+      description: "A reusable session: a workout plus metadata. Assigning a template copies it."
+      required: [name, workoutId]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, example: Leg day }
+        workoutId: { $ref: "#/components/schemas/Id" }
+        notes: { type: string, maxLength: 2000 }
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+      example:
+        name: Leg day
+        workoutId: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+        notes: Warm up for 10 minutes first.
+    SessionTemplate:
+      type: object
+      required: [id, name, workoutId]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        workoutId: { $ref: "#/components/schemas/Id" }
+        notes: { type: string }
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+        thumbnailUrl: { type: string, format: uri, readOnly: true }
+      example:
+        id: 0f1a2b3c-4d5e-4f60-8a7b-8c9d0e1f2a3b
+        name: Leg day
+        workoutId: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+    VideoLinkRequest:
+      type: object
+      description: Adds or replaces a YouTube link on a workout, exercise or session. Delete the link to remove it and its thumbnail.
+      required: [videoUrl]
+      properties:
+        videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
+      example:
+        videoUrl: https://www.youtube.com/watch?v=dQw4w9WgXcQ
+    WorkoutLogEntry:
+      type: object
+      required: [exerciseId, setNumber, reps]
+      properties:
+        exerciseId: { $ref: "#/components/schemas/Id" }
+        setNumber: { type: integer, minimum: 1 }
+        reps: { type: integer, minimum: 0 }
+        weightKg: { type: number, minimum: 0 }
+      example:
+        exerciseId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+        setNumber: 1
+        reps: 8
+        weightKg: 60
+    CreateWorkoutLogRequest:
+      type: object
+      description: What was actually done in a session.
+      required: [sessionId, entries]
+      properties:
+        sessionId: { $ref: "#/components/schemas/Id" }
+        entries:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/WorkoutLogEntry" }
+        notes: { type: string, maxLength: 2000 }
+      example:
+        sessionId: 2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091
+        entries:
+          - exerciseId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+            setNumber: 1
+            reps: 8
+            weightKg: 60
+        notes: Felt strong.
+    WorkoutLog:
+      type: object
+      required: [id, sessionId, entries, loggedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        sessionId: { $ref: "#/components/schemas/Id" }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/WorkoutLogEntry" }
+        notes: { type: string }
+        loggedAt: { $ref: "#/components/schemas/Timestamp" }
+      example:
+        id: 1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081
+        sessionId: 2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091
+        entries: []
+        loggedAt: "2026-11-20T10:05:00Z"
+    # ---------------------------------------------------------------------------------
+    # Contact
+    # ---------------------------------------------------------------------------------
+    CreateContactMessageRequest:
+      type: object
+      description: Sent to the trainer by email. The message is never stored or logged. Rate limited per client address.
+      required: [name, email, message]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        email: { type: string, format: email }
+        phone: { type: string }
+        message: { type: string, minLength: 1, maxLength: 2000 }
+      example:
+        name: Alex Doe
+        email: alex@example.com
+        message: Do you offer online sessions?
+  headers:
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: { type: integer }
+  responses:
+    BadRequest:
+      description: Malformed or invalid request (including validation errors).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Unauthorized:
+      description: Not authenticated.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Forbidden:
+      description: Authenticated but not allowed (wrong role or wrong tenant).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    NotFound:
+      description: Not found, or not accessible to the caller.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Conflict:
+      description: Conflicts with current state (for example slot already taken, duplicate email).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    TooManyRequests:
+      description: Rate limit or account lockout.
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    InternalServerError:
+      description: Unexpected server error. Never includes a stack trace.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }

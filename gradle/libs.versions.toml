@@ -1,0 +1,23 @@
+# Single place for every dependency and plugin version (PT-E01-S04 / S52).
+# Change a version here and every module picks it up. Dependabot reads this file.
+[versions]
+java = "25"
+vertx = "5.2.3"
+junit-jupiter = "5.9.1"
+shadow = "9.2.2"
+
+[libraries]
+vertx-bom = { module = "io.vertx:vertx-stack-depchain", version.ref = "vertx" }
+vertx-launcher-application = { module = "io.vertx:vertx-launcher-application" }
+vertx-web = { module = "io.vertx:vertx-web" }
+vertx-web-client = { module = "io.vertx:vertx-web-client" }
+vertx-auth-jwt = { module = "io.vertx:vertx-auth-jwt" }
+vertx-pg-client = { module = "io.vertx:vertx-pg-client" }
+vertx-opentelemetry = { module = "io.vertx:vertx-opentelemetry" }
+vertx-json-schema = { module = "io.vertx:vertx-json-schema" }
+vertx-junit5 = { module = "io.vertx:vertx-junit5" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+[plugins]
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
