@@ -14,7 +14,7 @@ testcontainers = "1.21.4"
 swagger-ui = "5.32.15"
 spotless = "8.5.1"
 checkstyle = "10.26.1"
-shadow = "9.2.2"
+shadow = "9.6.1"
 
 [libraries]
 vertx-bom = { module = "io.vertx:vertx-stack-depchain", version.ref = "vertx" }
