@@ -15,7 +15,7 @@ Templates: [`config/dev.env.example`](../config/dev.env.example),
 | --- | --- | --- | --- |
 | Purpose | Local sandbox, working tree, disposable data | Local, production-like, only tested builds | AWS, same image as stable |
 | API port | 8888 | 8889 | 8080 (container) |
-| Frontend (CORS) | http://localhost:5173 | http://localhost:5174 | your domain |
+| Frontend (CORS) | http://localhost:5173 | http://localhost:5174 | the hosted domain |
 | Postgres | `pt_dev` on localhost:5432 | `pt_stable` on localhost:5432 | managed Postgres |
 | Couchbase bucket | `pt_dev` | `pt_stable` | hosted Couchbase |
 | Seeding | allowed (`SEED_ALLOWED=true`) | refused | refused |
@@ -37,6 +37,7 @@ the E1 template; startup fails while any value still contains `__SET_ME__`.
 | `FRONTEND_BASE_URL` | Public URL of the website (links in emails) | `http://localhost:5173` | placeholder | no |
 | `CORS_ALLOWED_ORIGINS` | Allowed browser origins | `http://localhost:5173` | placeholder | no |
 | `DEFAULT_TENANT_SLUG` | Tenant used when the host has no trainer subdomain (ADR-0003) | `zac` | placeholder | no |
+| `SWAGGER_UI_ENABLED` | Serves Swagger UI at `/docs` (off in E1) | `true` | `false` | no |
 | `SEED_ALLOWED` | Lets seed and test tooling run (also needs local hosts and no live keys) | `true` | `false` | no |
 | `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_DB` / `POSTGRES_USER` | Postgres connection | `localhost` / `5432` / `pt_dev` / `pt_dev` | placeholder | no |
 | `POSTGRES_PASSWORD` | Postgres password | local | placeholder | yes |
@@ -54,8 +55,21 @@ the E1 template; startup fails while any value still contains `__SET_ME__`.
 | `FIELD_ENCRYPTION_KEY` | Field-level encryption of personal data (min 32 chars) | generated | placeholder | yes |
 | `BLIND_INDEX_KEY` | Keyed hash so encrypted fields (email) can be searched (min 32 chars) | generated | placeholder | yes |
 
+Seed-only inputs (read by `./gradlew :api:seed`, not by the app, so not in `AppConfig`):
+`SEED_TRAINER_EMAIL` (default `trainer@pt.local`) and `SEED_TRAINER_PASSWORD` (required, 8+
+characters). They exist only in `dev.env.example`.
+
 The Stripe, Google and S3 values in the local templates are dummies. Replace them with real
 test values when those stories are built.
+
+## Running with Docker or native services
+
+`scripts/stack.sh dev up` starts Postgres, an S3-compatible service and a mail catcher in Docker on
+**offset ports** so they do not clash with a native install: dev Postgres `5433`, stable `5434`;
+S3 `9000` / `9100`; SMTP `1025` / `1125` (mail UI `8025` / `8125`). Set `POSTGRES_PORT`
+accordingly in `config/<env>.env`. With a native Postgres (port 5432) leave the examples as they
+are. Couchbase has one shared container or native install for both tiers (it cannot be moved to
+other ports); see [COUCHBASE_SETUP.md](../COUCHBASE_SETUP.md).
 
 ## Adding a variable
 

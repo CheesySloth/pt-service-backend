@@ -1,0 +1,9 @@
+extends:
+  - recommended
+rules:
+  # Public-facing contract for our own frontend; licence and server-URL rules add noise.
+  info-license: off
+  no-server-example.com: off
+  operation-4xx-response: off
+  # Schemas and responses are defined ahead of the endpoint stories that use them (PT-E01-S09).
+  no-unused-components: off

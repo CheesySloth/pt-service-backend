@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Pre-commit checks (PT-E01-S12): formatting, naming rules and secret scanning.
+# Install once with scripts/install-hooks.sh. Bypass only in an emergency: git commit --no-verify
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+staged="$(git diff --cached --name-only --diff-filter=ACM)"
+
+if echo "$staged" | grep -qE '\.(java|kts)$'; then
+  echo "pre-commit: spotlessCheck and checkstyle"
+  ./gradlew --quiet --console=plain :api:spotlessCheck :api:checkstyleMain :api:checkstyleTest \
+    || { echo "Run ./gradlew spotlessApply to fix formatting, then re-stage." >&2; exit 1; }
+fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks"
+  gitleaks protect --staged --redact --config .gitleaks.toml --no-banner
+else
+  echo "pre-commit: gitleaks not installed, skipping local secret scan (CI still runs it). brew install gitleaks" >&2
+fi

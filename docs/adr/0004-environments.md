@@ -11,7 +11,7 @@ App Runner), but hosting is not decided yet. The earlier model had two tiers:
 E0 (local) and E1 (hosted).
 
 Working on a feature branch with hot reload and disposable data is a very
-different need from having a known-good version running that you can rely on.
+different need from having a known-good version running that can be relied on.
 A single local tier mixes the two, so a half-finished change can break the
 only working copy.
 

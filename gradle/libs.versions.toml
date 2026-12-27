@@ -3,7 +3,17 @@
 [versions]
 java = "25"
 vertx = "5.2.3"
-junit-jupiter = "5.9.1"
+junit = "5.14.4"
+couchbase = "3.9.3"
+flyway = "12.11.0"
+postgres-jdbc = "42.7.14"
+logback = "1.5.38"
+jqwik = "1.9.3"
+mockito = "5.24.0"
+testcontainers = "1.21.4"
+swagger-ui = "5.32.15"
+spotless = "8.5.1"
+checkstyle = "10.26.1"
 shadow = "9.2.2"
 
 [libraries]
@@ -16,8 +26,20 @@ vertx-pg-client = { module = "io.vertx:vertx-pg-client" }
 vertx-opentelemetry = { module = "io.vertx:vertx-opentelemetry" }
 vertx-json-schema = { module = "io.vertx:vertx-json-schema" }
 vertx-junit5 = { module = "io.vertx:vertx-junit5" }
-junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+couchbase-client = { module = "com.couchbase.client:java-client", version.ref = "couchbase" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+postgres-jdbc = { module = "org.postgresql:postgresql", version.ref = "postgres-jdbc" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
+mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
+testcontainers-junit = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainers" }
+testcontainers-postgresql = { module = "org.testcontainers:postgresql", version.ref = "testcontainers" }
+swagger-ui = { module = "org.webjars:swagger-ui", version.ref = "swagger-ui" }
 
 [plugins]
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

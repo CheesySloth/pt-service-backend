@@ -14,10 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class AppConfigTest {
+public class AppConfigTest {
 
   /** Reads a KEY=value file the way a shell would load it, ignoring comments and blanks. */
-  static Map<String, String> readEnvFile(String name) throws IOException {
+  public static Map<String, String> readEnvFile(String name) throws IOException {
     Map<String, String> env = new HashMap<>();
     for (String line : Files.readAllLines(Path.of("..", "config", name))) {
       String t = line.trim();
@@ -49,8 +49,9 @@ class AppConfigTest {
 
   @Test
   void hostedTemplateFailsUntilEveryPlaceholderIsFilledIn() throws IOException {
-    IllegalStateException e = assertThrows(IllegalStateException.class,
-      () -> AppConfig.load(readEnvFile("e1.env.example")));
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class, () -> AppConfig.load(readEnvFile("e1.env.example")));
     assertTrue(e.getMessage().contains("POSTGRES_HOST still has the template placeholder"));
     assertTrue(e.getMessage().contains("STRIPE_SECRET_KEY still has the template placeholder"));
   }
@@ -73,7 +74,8 @@ class AppConfigTest {
     env.put("JWT_SIGNING_KEY", "short");
     env.put("BASE_URL", "not a url");
 
-    String message = assertThrows(IllegalStateException.class, () -> AppConfig.load(env)).getMessage();
+    String message =
+        assertThrows(IllegalStateException.class, () -> AppConfig.load(env)).getMessage();
 
     assertTrue(message.contains("POSTGRES_DB is missing"));
     assertTrue(message.contains("HTTP_PORT must be a number"));
@@ -103,9 +105,25 @@ class AppConfigTest {
 
     env.put("POSTGRES_HOST", "db.example.com");
     env.put("STRIPE_SECRET_KEY", "sk_live_abcdefghijklmnopqrstuvwxyz");
-    String message = assertThrows(IllegalStateException.class, () -> SeedGuard.assertSafe(AppConfig.load(env)))
-      .getMessage();
+    String message =
+        assertThrows(IllegalStateException.class, () -> SeedGuard.assertSafe(AppConfig.load(env)))
+            .getMessage();
     assertTrue(message.contains("POSTGRES_HOST"));
     assertTrue(message.contains("live key"));
+  }
+
+  @Test
+  void swaggerUiIsOnForLocalTiersAndOffForTheHostedTemplate() throws IOException {
+    assertTrue(AppConfig.load(readEnvFile("dev.env.example")).http().isSwaggerUiEnabled());
+    assertTrue(AppConfig.load(readEnvFile("stable.env.example")).http().isSwaggerUiEnabled());
+    assertFalse(Boolean.parseBoolean(readEnvFile("e1.env.example").get("SWAGGER_UI_ENABLED")));
+  }
+
+  @Test
+  void invalidDefaultTenantSlugIsRejected() throws IOException {
+    Map<String, String> env = readEnvFile("dev.env.example");
+    env.put("DEFAULT_TENANT_SLUG", "Not A Slug");
+    IllegalStateException e = assertThrows(IllegalStateException.class, () -> AppConfig.load(env));
+    assertTrue(e.getMessage().contains("DEFAULT_TENANT_SLUG must be lowercase"));
   }
 }

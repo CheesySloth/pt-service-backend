@@ -1,0 +1,80 @@
+# Local infrastructure for the dev and stable tiers (PT-E01-S03; ADR-0004).
+# Do not call this directly: use scripts/stack.sh, which gives each tier its own project name,
+# ports and volumes so dev and stable never clash:
+#   scripts/stack.sh dev up        scripts/stack.sh stable up        scripts/stack.sh couchbase up
+#
+# Couchbase cannot be moved to non-default ports, so ONE Couchbase container serves both tiers
+# (bucket pt_dev and bucket pt_stable). It has its own stack: scripts/stack.sh couchbase up.
+# With a native Couchbase install (COUCHBASE_SETUP.md), skip that stack.
+name: pt-${TIER:-dev}
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: pt_${TIER:?run through scripts/stack.sh}
+      POSTGRES_DB: pt_${TIER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in config/<tier>.env}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pt_${TIER} -d pt_${TIER}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # S3-compatible service. Path-style access; credentials are ignored by the mock.
+  s3:
+    image: adobe/s3mock:5
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: pt-${TIER}
+      COM_ADOBE_TESTING_S3MOCK_STORE_REGION: eu-west-2
+    ports:
+      - "127.0.0.1:${S3_HOST_PORT}:9090"
+    volumes:
+      - s3-data:/data
+
+  # Mail catcher: the app sends to SMTP, mail is read in the web UI. Nothing leaves the local machine.
+  mail:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "127.0.0.1:${MAIL_SMTP_HOST_PORT}:1025"
+      - "127.0.0.1:${MAIL_UI_HOST_PORT}:8025"
+
+  # One shared Couchbase for dev and stable. Started only by: scripts/stack.sh couchbase up
+  couchbase:
+    profiles: ["couchbase"]
+    image: couchbase:community-7.6.2
+    ports:
+      - "127.0.0.1:8091-8094:8091-8094"
+      - "127.0.0.1:11210:11210"
+    volumes:
+      - couchbase-data:/opt/couchbase/var
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8091/ui/index.html >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  # One-shot: creates the cluster, the two buckets and the two application users, then exits.
+  couchbase-init:
+    profiles: ["couchbase"]
+    image: couchbase:community-7.6.2
+    depends_on:
+      couchbase:
+        condition: service_healthy
+    environment:
+      COUCHBASE_ADMIN_PASSWORD: ${COUCHBASE_ADMIN_PASSWORD:-}
+      COUCHBASE_DEV_PASSWORD: ${COUCHBASE_DEV_PASSWORD:-}
+      COUCHBASE_STABLE_PASSWORD: ${COUCHBASE_STABLE_PASSWORD:-}
+    volumes:
+      - ./docker/couchbase-init.sh:/init.sh:ro
+    entrypoint: ["/bin/bash", "/init.sh"]
+    restart: "no"
+
+volumes:
+  postgres-data:
+  s3-data:
+  couchbase-data:

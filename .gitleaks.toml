@@ -1,0 +1,12 @@
+# Secret scanning rules (PT-E01-S12). Extends the default ruleset.
+title = "pt-service gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Template files hold dummy local values and the __SET_ME__ placeholder, never real secrets."
+paths = [
+  '''config/.*\.env\.example''',
+  '''docs/configuration\.md''',
+]

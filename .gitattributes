@@ -1,0 +1,13 @@
+# Normalise line endings: LF in the repo, everywhere.
+* text=auto eol=lf
+*.bat text eol=crlf
+gradlew text eol=lf
+
+# Never diff or merge binaries as text.
+*.jar binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff2 binary

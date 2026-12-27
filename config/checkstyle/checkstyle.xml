@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<!-- Naming rules from AGENTS.md. Formatting itself is handled by Spotless (google-java-format). -->
+<module name="Checker">
+  <property name="severity" value="error"/>
+  <property name="fileExtensions" value="java"/>
+
+  <module name="TreeWalker">
+    <!-- Classes, records, enums: PascalCase -->
+    <module name="TypeName">
+      <property name="format" value="^[A-Z][a-zA-Z0-9]*$"/>
+      <property name="tokens" value="CLASS_DEF, ENUM_DEF, RECORD_DEF"/>
+    </module>
+    <!-- Interfaces: PascalCase with a leading I, e.g. IUser -->
+    <module name="InterfaceTypeParameterName"/>
+    <module name="TypeName">
+      <property name="format" value="^I[A-Z][a-zA-Z0-9]*$"/>
+      <property name="tokens" value="INTERFACE_DEF"/>
+    </module>
+    <!-- Constants (static final): SCREAMING_SNAKE_CASE -->
+    <module name="ConstantName"/>
+    <!-- Variables, fields, parameters, methods: camelCase -->
+    <module name="LocalVariableName"/>
+    <module name="MemberName"/>
+    <module name="ParameterName"/>
+    <module name="RecordComponentName"/>
+    <module name="LambdaParameterName"/>
+    <module name="MethodName">
+      <property name="format" value="^[a-z][a-zA-Z0-9]*$"/>
+    </module>
+    <module name="PackageName">
+      <property name="format" value="^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"/>
+    </module>
+    <!-- Booleans (variables, fields, parameters, components, methods) start with is, has, can or should -->
+    <module name="RegexpSinglelineJava">
+      <property name="format" value="\bboolean\s+(?!(is|has|can|should)[A-Z0-9])[A-Za-z_]\w*"/>
+      <property name="ignoreComments" value="true"/>
+      <property name="message" value="Boolean names must start with is, has, can or should."/>
+    </module>
+  </module>
+</module>

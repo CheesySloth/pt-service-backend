@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Commit convention (PT-E01-S12): Conventional Commits plus the Jira story key.
+#   <type>(<scope>)!: SCRUM-123 short description
+# e.g.  feat(billing): SCRUM-123 add checkout session
+# Allowed types: feat fix docs refactor test chore build ci perf revert
+# The story key may be omitted only for chore(deps) updates, merges and reverts.
+set -euo pipefail
+msg_file="$1"
+subject="$(head -n 1 "$msg_file")"
+
+case "$subject" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+types='feat|fix|docs|refactor|test|chore|build|ci|perf|revert'
+with_key="^(${types})(\\([a-z0-9-]+\\))?!?: SCRUM-[0-9]+ .+"
+deps_only="^chore\\(deps\\): .+"
+
+if [[ "$subject" =~ $with_key || "$subject" =~ $deps_only ]]; then
+  if [[ ${#subject} -gt 100 ]]; then
+    echo "Commit subject is longer than 100 characters." >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+cat >&2 <<MSG
+Commit message rejected: "$subject"
+
+Use:  <type>(<scope>): SCRUM-123 short description
+Example:  feat(billing): SCRUM-123 add checkout session
+Types: feat fix docs refactor test chore build ci perf revert
+(chore(deps): ... is the only form allowed without a story key.)
+MSG
+exit 1

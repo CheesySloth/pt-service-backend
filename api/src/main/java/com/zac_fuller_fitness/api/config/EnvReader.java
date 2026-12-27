@@ -31,6 +31,17 @@ final class EnvReader {
     return value;
   }
 
+  /** A tenant slug: lowercase letters, digits and hyphens (matches the tenant table constraint). */
+  String slug(String name) {
+    String raw = string(name);
+    if (!raw.isEmpty()
+        && !raw.contains(PLACEHOLDER)
+        && !raw.matches("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")) {
+      problems.add(name + " must be lowercase letters, digits and hyphens");
+    }
+    return raw;
+  }
+
   Secret secret(String name) {
     return new Secret(string(name));
   }
@@ -75,7 +86,7 @@ final class EnvReader {
     return raw;
   }
 
-  boolean bool(String name) {
+  boolean isTrue(String name) {
     String raw = string(name);
     if (!raw.isEmpty() && !raw.equals("true") && !raw.equals("false")) {
       problems.add(name + " must be true or false");
@@ -94,7 +105,8 @@ final class EnvReader {
 
   void throwIfInvalid() {
     if (!problems.isEmpty()) {
-      throw new IllegalStateException("Invalid configuration:\n - " + String.join("\n - ", problems));
+      throw new IllegalStateException(
+          "Invalid configuration:\n - " + String.join("\n - ", problems));
     }
   }
 }

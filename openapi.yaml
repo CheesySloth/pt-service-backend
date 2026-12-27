@@ -9,7 +9,7 @@ info:
     **Conventions (PT-E01-S08, S09)**
     - JSON is camelCase. Ids are UUID strings. Timestamps are ISO-8601 UTC.
     - Money is an integer in minor units plus an ISO currency code (GBP only for now).
-    - Enums are UPPER_CASE. Weights and heights are canonical metric units (kg, cm).
+    - Enums are UPPER_CASE. Weights and heights are canonical metric units (kg, m).
     - Lists use the pagination envelope. Every failure uses `application/problem+json`
       (RFC 9457) with the extra members `code`, `traceId` and `errors`.
     - The tenant (trainer) is resolved from the host (`{slug}.domain`), falling back to the
@@ -50,7 +50,7 @@ paths:
       tags: [Operations]
       operationId: getReady
       summary: Readiness check
-      description: Checks Postgres, Couchbase and storage. Returns 503-style detail in the body when a dependency is down.
+      description: Checks Postgres, Couchbase and storage. Returns 503 with the same body when a dependency is down.
       security: []
       responses:
         "200":
@@ -65,6 +65,17 @@ paths:
                   postgres: UP
                   couchbase: UP
                   storage: UP
+        "503":
+          description: At least one dependency is down. The body names which.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadyStatus"
+              example:
+                status: DOWN
+                checks:
+                  postgres: UP
+                  couchbase: DOWN
         "500":
           $ref: "#/components/responses/InternalServerError"
   /tenant:
@@ -638,6 +649,10 @@ components:
         startsAt: { $ref: "#/components/schemas/Timestamp" }
         clientId: { $ref: "#/components/schemas/Id" }
         sessionTemplateId: { $ref: "#/components/schemas/Id" }
+        workoutIds:
+          type: array
+          description: Workouts for this session in the order the client does them. Overrides the template's list when both are given.
+          items: { $ref: "#/components/schemas/Id" }
         useCredit: { type: boolean, default: false, description: "Credit is applied only when chosen." }
         payPerSession: { type: boolean, default: false, description: "Charge the pay-per-session price when the monthly allowance is used up." }
       example:
@@ -659,6 +674,18 @@ components:
         decision: { type: string, enum: [APPROVE, REJECT] }
       example:
         decision: APPROVE
+    SetSessionWorkoutsRequest:
+      type: object
+      description: Replaces a session's workout list. The array order is the order the client sees. Send the full list; an empty list clears it.
+      required: [workoutIds]
+      properties:
+        workoutIds:
+          type: array
+          items: { $ref: "#/components/schemas/Id" }
+      example:
+        workoutIds:
+          - 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+          - 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
     Session:
       type: object
       description: A workout plus metadata and calendar info. Assigned sessions are copies, so later template edits do not change them.
@@ -669,7 +696,10 @@ components:
         startsAt: { $ref: "#/components/schemas/Timestamp" }
         endsAt: { $ref: "#/components/schemas/Timestamp" }
         status: { $ref: "#/components/schemas/SessionStatus" }
-        workout: { $ref: "#/components/schemas/Workout" }
+        workouts:
+          type: array
+          description: The session's workouts in the order the client does them (first item is first).
+          items: { $ref: "#/components/schemas/Workout" }
         videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
         thumbnailUrl: { type: string, format: uri }
         paidWith: { type: string, enum: [ALLOWANCE, PAY_PER_SESSION, CREDIT] }
@@ -806,31 +836,42 @@ components:
             weightKg: 60
     CreateSessionTemplateRequest:
       type: object
-      description: "A reusable session: a workout plus metadata. Assigning a template copies it."
-      required: [name, workoutId]
+      description: "A reusable session: an ordered list of workouts plus metadata. Assigning a template copies it."
+      required: [name, workoutIds]
       properties:
         name: { type: string, minLength: 1, maxLength: 80, example: Leg day }
-        workoutId: { $ref: "#/components/schemas/Id" }
+        workoutIds:
+          type: array
+          minItems: 1
+          description: Workouts in the order the client does them.
+          items: { $ref: "#/components/schemas/Id" }
         notes: { type: string, maxLength: 2000 }
         videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
       example:
         name: Leg day
-        workoutId: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+        workoutIds:
+          - 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+          - 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
         notes: Warm up for 10 minutes first.
     SessionTemplate:
       type: object
-      required: [id, name, workoutId]
+      required: [id, name, workoutIds]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { type: string }
-        workoutId: { $ref: "#/components/schemas/Id" }
+        workoutIds:
+          type: array
+          description: Workouts in the order the client does them.
+          items: { $ref: "#/components/schemas/Id" }
         notes: { type: string }
         videoUrl: { $ref: "#/components/schemas/YoutubeUrl" }
         thumbnailUrl: { type: string, format: uri, readOnly: true }
       example:
         id: 0f1a2b3c-4d5e-4f60-8a7b-8c9d0e1f2a3b
         name: Leg day
-        workoutId: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+        workoutIds:
+          - 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+          - 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
     VideoLinkRequest:
       type: object
       description: Adds or replaces a YouTube link on a workout, exercise or session. Delete the link to remove it and its thumbnail.

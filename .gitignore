@@ -23,3 +23,9 @@ gradle-app.setting
 ### Local environment files (copy from config/*.env.example) ###
 config/*.env
 .env
+
+.vertx/
+.jqwik-database
+
+### Personal study notes (not part of the project) ###
+learning-notes/

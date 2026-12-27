@@ -13,6 +13,8 @@ to the code so decisions can be checked later and are never lost in chat.
 | [0003](0003-multi-tenancy.md) | Multi-tenancy: trainer as tenant, shared schema, subdomain resolution | Accepted |
 | [0004](0004-environments.md) | Environments: dev, stable and hosted E1 | Accepted |
 | [0005](0005-kubernetes-deferred.md) | Kubernetes deferred, with triggers to revisit | Accepted |
+| [0006](0006-engineering-conventions.md) | Engineering conventions: naming, commits, branching, formatting | Accepted |
+| [0007](0007-database-migrations-and-schema-conventions.md) | Database migrations and schema conventions | Accepted |
 
 ## How to write one
 

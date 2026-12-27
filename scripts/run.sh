@@ -8,5 +8,5 @@ if [[ ! -f "$file" ]]; then
   echo "Missing $file. Copy config/$env_name.env.example to config/$env_name.env first." >&2
   exit 1
 fi
-set -a; source "$file"; set +a
-cd "$root" && ./gradlew :api:run
+# The Gradle run task reads the file itself (literally, so special characters in passwords are safe).
+cd "$root" && ./gradlew :api:run -PappEnv="$env_name"
