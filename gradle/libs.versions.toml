@@ -2,7 +2,7 @@
 # Change a version here and every module picks it up. Dependabot reads this file.
 [versions]
 java = "25"
-vertx = "5.2.3"
+vertx = "5.2.5"
 junit = "5.14.4"
 couchbase = "3.9.3"
 flyway = "12.11.0"
