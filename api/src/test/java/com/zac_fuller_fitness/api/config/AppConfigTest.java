@@ -103,8 +103,8 @@ public class AppConfigTest {
     Map<String, String> stable = readEnvFile("stable.env.example");
     assertThrows(IllegalStateException.class, () -> SeedGuard.assertSafe(AppConfig.load(stable)));
 
-    env.put("POSTGRES_HOST", "db.example.com");
-    env.put("STRIPE_SECRET_KEY", "sk_live_abcdefghijklmnopqrstuvwxyz");
+    env.put("POSTGRES_HOST", "fake-host");
+    env.put("STRIPE_SECRET_KEY", "fake-secret-key");
     String message =
         assertThrows(IllegalStateException.class, () -> SeedGuard.assertSafe(AppConfig.load(env)))
             .getMessage();
